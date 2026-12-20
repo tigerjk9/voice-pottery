@@ -1,0 +1,18 @@
+{
+  "name": "목소리 항아리",
+  "short_name": "목소리 항아리",
+  "description": "소리의 세기와 높낮이로 돌림판 위 항아리를 빚는 과학 놀이. 목소리는 녹음하지도 저장하지도 않아요.",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#221811",
+  "theme_color": "#221811",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

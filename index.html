@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>목소리 항아리</title>
+  <meta name="description" content="소리의 세기와 높낮이로 돌림판 위 항아리를 빚는 과학 놀이. 목소리는 녹음하지도 저장하지도 않아요.">
+  <meta name="theme-color" content="#221811">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preload" href="fonts/gaegu-subset.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">본문으로 건너뛰기</a>
+  <header class="top">
+    <h1 class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M11 4h10v3c0 1.5 4 3 5 7 1.2 5-1.5 11-4 13H10c-2.5-2-5.2-8-4-13 1-4 5-5.5 5-7z" fill="currentColor"/><path d="M9 15c4 1.6 10 1.6 14 0M8.6 19.5c4.4 1.7 10.4 1.7 14.8 0" stroke="#221811" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>
+      목소리 항아리
+    </h1>
+    <nav class="tabs" role="tablist" aria-label="화면 고르기">
+      <button type="button" role="tab" id="tab-wheel" aria-controls="view-wheel" aria-selected="true">돌림판</button>
+      <button type="button" role="tab" id="tab-shelf" aria-controls="view-shelf" aria-selected="false" tabindex="-1">진열장 <span class="count" id="shelf-count">0</span></button>
+      <button type="button" role="tab" id="tab-kiln" aria-controls="view-kiln" aria-selected="false" tabindex="-1">굽기</button>
+    </nav>
+    <button type="button" id="mute" class="ghost small-btn" aria-pressed="false">소리 끄기</button>
+  </header>
+
+  <main id="main">
+    <!-- 1. 돌림판 -->
+    <section id="view-wheel" class="view view-wheel" role="tabpanel" aria-labelledby="tab-wheel">
+      <div class="stage" id="wheel-stage">
+        <canvas id="wheel-canvas" role="img" aria-label="돌림판 위의 흙덩이"></canvas>
+
+        <div id="intro" class="intro">
+          <p class="eyebrow">3~4학년 과학 · 소리의 성질</p>
+          <h2>소리로 항아리를 빚어요</h2>
+          <p class="lead">큰 소리는 항아리 배를 넓히고, 높은 소리는 무늬를 촘촘하게 새겨요. 소리를 멈추면 그 자리에서 목이 잘록해져요.</p>
+          <p class="privacy"><strong>목소리는 녹음하지도 저장하지도 않아요.</strong> 소리의 세기와 높낮이를 숫자로만 바꿔 쓰고, 그 숫자도 이 기기 안에만 남아요.</p>
+          <div class="actions">
+            <button type="button" id="start-mic" class="primary big">마이크로 빚기</button>
+            <button type="button" id="start-keys" class="secondary big">건반으로 빚기</button>
+          </div>
+          <p class="hint">마이크가 없거나 허락하지 않아도 건반으로 똑같이 빚을 수 있어요.</p>
+        </div>
+
+        <div id="calib" class="calib" hidden>
+          <div class="calib-card" role="status" aria-live="polite">
+            <p class="calib-title">고요 맞추기</p>
+            <p class="calib-num" id="calib-num">3</p>
+            <p>3초 동안 모두 조용히 해 주세요.<br>교실의 바닥 소리를 재서 빼 둘게요.</p>
+            <div class="calib-bar"><span id="calib-bar"></span></div>
+          </div>
+        </div>
+
+        <p id="stage-msg" class="stage-msg" role="status" aria-live="polite"></p>
+        <p id="surprise" class="surprise" role="alert" hidden>흙이 놀랐어요, 조금 작게</p>
+        <button type="button" id="tap-btn" class="tap-btn" hidden>항아리 두드리기</button>
+      </div>
+
+      <div id="keys" class="keys" hidden>
+        <p class="keys-help" id="keys-help">건반을 누르고 있으면 흙이 빚어져요. 오른쪽 건반일수록 높은 소리, 오래 누를수록 센 소리예요. 컴퓨터 자판 A S D F G H J K L ; 도 돼요.</p>
+        <div class="keys-row" id="keys-row" role="group" aria-labelledby="keys-help"></div>
+      </div>
+
+      <aside class="panel" aria-label="빚기 도구">
+        <div class="gauges">
+          <figure class="gauge" id="g-loud">
+            <div class="gauge-face" data-gauge="loud"></div>
+            <figcaption><span class="g-name">세기</span><span class="g-ends">작게 <span aria-hidden="true">·</span> 크게</span></figcaption>
+            <p class="g-read" id="g-loud-read">조용해요</p>
+          </figure>
+          <figure class="gauge" id="g-pitch">
+            <div class="gauge-face" data-gauge="pitch"></div>
+            <figcaption><span class="g-name">높낮이</span><span class="g-ends">낮게 <span aria-hidden="true">·</span> 높게</span></figcaption>
+            <p class="g-read" id="g-pitch-read">음 없음</p>
+          </figure>
+        </div>
+        <p id="mode-line" class="mode-line">아직 시작하지 않았어요</p>
+
+        <div class="controls">
+          <button type="button" id="pause" disabled>멈춤</button>
+          <button type="button" id="finish" class="primary" disabled>다 빚었어요</button>
+          <button type="button" id="redo" disabled>다시 빚기</button>
+          <button type="button" id="recalib" disabled>고요 맞추기</button>
+          <button type="button" id="switch-mode" class="ghost" hidden>건반으로 바꾸기</button>
+        </div>
+
+        <form id="save-form" class="save-form" hidden>
+          <h2 class="form-title">진열장에 놓기</h2>
+          <label for="pot-name">이름</label>
+          <input id="pot-name" name="name" maxlength="24" autocomplete="off" placeholder="예: 민지의 높은 항아리">
+          <label for="pot-how">무슨 소리로 빚었나요?</label>
+          <input id="pot-how" name="how" maxlength="60" autocomplete="off" placeholder="예: 작고 높게 '이' 하고 길게">
+          <button type="submit" class="primary">진열장에 놓기</button>
+        </form>
+
+        <details class="promise" id="promise" open>
+          <summary>이 앱의 약속</summary>
+          <ul>
+            <li><b>넓이 = 세기, 무늬 = 높낮이</b>는 이 앱이 정한 약속이에요. 실제 소리가 이런 모양으로 생긴 것은 아니에요.</li>
+            <li>기기마다 마이크가 듣는 크기가 달라요. 항아리 크기는 <b>같은 기기</b>로 빚은 것끼리 견줘요.</li>
+            <li>소리 지르기 대회가 아니에요. 너무 큰 소리를 내면 흙이 놀라서 더 자라지 않아요.</li>
+            <li>교실이 시끄러우면 높낮이가 흔들려요. 기기에 가까이 대고 소리를 내요.</li>
+          </ul>
+        </details>
+      </aside>
+    </section>
+
+    <!-- 2. 진열장 -->
+    <section id="view-shelf" class="view view-shelf" role="tabpanel" aria-labelledby="tab-shelf" hidden>
+      <div class="view-head">
+        <h2>진열장</h2>
+        <p>빚은 항아리를 나란히 세워 봐요. 모든 항아리는 같은 눈금으로 보여요. 두 개를 골라 <b>겹쳐 보기</b>를 누르면 옆 단면을 포개 볼 수 있어요.</p>
+      </div>
+      <p id="shelf-empty" class="empty">아직 진열장이 비어 있어요. 돌림판에서 항아리를 빚고 <b>진열장에 놓기</b>를 눌러요.</p>
+      <ul id="shelf-list" class="shelf" aria-label="빚은 항아리들"></ul>
+      <section id="compare" class="compare" hidden aria-labelledby="compare-title">
+        <h3 id="compare-title">두 항아리 겹쳐 보기</h3>
+        <div class="compare-body">
+          <canvas id="compare-canvas" role="img" aria-label="두 항아리의 옆 단면을 겹친 그림"></canvas>
+          <div class="compare-text">
+            <p class="legend"><span class="sw sw-a" aria-hidden="true"></span><span id="legend-a"></span></p>
+            <p class="legend"><span class="sw sw-b" aria-hidden="true"></span><span id="legend-b"></span></p>
+            <ul id="compare-says" class="says"></ul>
+            <p class="note">위로 갈수록 나중에 낸 소리예요(눈금 1칸 = 1초). 같은 기기로 빚은 항아리끼리 견줘야 공정해요.</p>
+            <button type="button" id="compare-clear" class="ghost">겹쳐 보기 그만</button>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- 3. 굽기 -->
+    <section id="view-kiln" class="view view-kiln" role="tabpanel" aria-labelledby="tab-kiln" hidden>
+      <div class="stage kiln-stage" id="kiln-stage">
+        <p id="kiln-empty" class="empty in-stage" hidden>구울 항아리가 없어요. 먼저 돌림판에서 빚어요.</p>
+      </div>
+      <aside class="panel kiln-panel" aria-label="굽기 도구">
+        <h2 class="panel-title">굽기</h2>
+        <label for="kiln-pot">구울 항아리</label>
+        <select id="kiln-pot"></select>
+
+        <fieldset class="glazes">
+          <legend>유약 고르기</legend>
+          <div id="glaze-list" class="glaze-list"></div>
+          <p class="hint">화면 속 빛깔은 비슷하게 흉내 낸 것이에요. 실제 가마에서 나오는 빛깔과 같지 않아요.</p>
+        </fieldset>
+
+        <div class="out-block">
+          <h3>사진</h3>
+          <button type="button" id="png-btn">PNG 사진 저장</button>
+        </div>
+
+        <div class="out-block">
+          <h3>3D 프린터</h3>
+          <fieldset class="seg" id="size-set">
+            <legend>크기(가장 긴 쪽)</legend>
+          </fieldset>
+          <fieldset class="seg" id="wall-set">
+            <legend>벽 두께</legend>
+          </fieldset>
+          <p id="stl-info" class="stl-info" aria-live="polite"></p>
+          <button type="button" id="stl-btn" class="primary">STL 내려받기</button>
+          <p class="hint">바닥은 막혀 있고 두께는 벽의 1.5배예요. 무늬가 아주 작으면 프린터에 따라 잘 안 보일 수 있어요.</p>
+        </div>
+      </aside>
+    </section>
+  </main>
+  <noscript><p class="empty">이 놀이는 자바스크립트가 켜져 있어야 돌아가요.</p></noscript>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "name": "voice-pottery",
+  "private": true,
+  "type": "module",
+  "description": "목소리 항아리. 순수 모듈 단위 시험은 node --test, 화면은 빌드 없이 정적 서버로 연다.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "e2e": "python3 test/e2e.py"
+  }
+}
