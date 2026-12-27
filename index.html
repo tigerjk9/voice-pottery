@@ -4,16 +4,66 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>목소리 항아리</title>
+  <script>
+    // 새 판이 나온 뒤 첫 열기: 새 HTML에 옛 워커가 담아 둔 옛 JS가 섞인다. 새 워커가 자리를 잡으면 한 번 다시 읽는다.
+    // 옛 JS에 기대지 않게 여기 따로 둔다. 첫 방문(워커 없음)에는 아무것도 하지 않는다.
+    (function () {
+      var sw = navigator.serviceWorker;
+      var first = sw && sw.controller;
+      if (!first) return;
+      var KEY = 'vp-reloaded', touched = Date.now();
+      ['pointerdown', 'keydown', 'input'].forEach(function (t) { addEventListener(t, function () { touched = Date.now(); }, true); });
+      function el(id) { return document.getElementById(id); }
+      function busy() { // 빚는 중이거나 아직 진열장에 놓지 않은 항아리가 있으면 기다린다
+        var work = document.documentElement.getAttribute('data-work');
+        if (work) return work === 'busy' || (work === 'ready' && Date.now() - touched < 600000); // 새 JS가 스스로 알린다
+        // 옛 JS: 빚기를 시작하면 첫 안내가 닫히고, 진열장에 놓으면 '다시 빚기'만 켜진 채 '다 빚었어요'와 놓기 칸이 닫힌다.
+        // 옛 JS에는 이어 하기가 없으니 손댄 지 10분이 지나야 두고 간 것으로 본다.
+        var unsaved = el('intro').hidden && !(!el('redo').disabled && el('finish').disabled && el('save-form').hidden);
+        return !el('calib').hidden || (unsaved && Date.now() - touched < 600000);
+      }
+      function swap() {
+        if (!el('main') || busy()) { setTimeout(swap, 400); return; }
+        try { // 어떤 까닭으로든 되풀이해 읽지 않게
+          if (Date.now() - Number(sessionStorage.getItem(KEY)) < 10000) return;
+          sessionStorage.setItem(KEY, String(Date.now()));
+        } catch (e) { return; }
+        location.reload();
+      }
+      // 느린 기기에서는 옛 JS가 쉬지 않고 그리는 동안 브라우저가 새 판 확인을 미룬다. 손대지 않는 동안만 뜸하게 그리게 한다
+      var raf = window.requestAnimationFrame, wait = true;
+      window.requestAnimationFrame = function (f) {
+        var idle = wait && !document.documentElement.getAttribute('data-work') && Date.now() - touched > 3000 && !busy();
+        return idle ? setTimeout(raf, 1500, f) : raf(f);
+      };
+      sw.addEventListener('controllerchange', swap, { once: true });
+      // 열 때 새 판이 없었다면 이 화면은 온전하다. 빚는 도중 다른 탭이 새 판을 받아도 다시 읽지 않는다
+      sw.getRegistration().then(function (r) { return r && r.update().then(function () { return r; }); }).then(function (r) {
+        if (r && !r.installing && !r.waiting && r.active === first) { wait = false; sw.removeEventListener('controllerchange', swap); }
+      }).catch(function () { wait = false; /* 인터넷이 끊겼으면 다음에 */ });
+    }());
+  </script>
   <meta name="description" content="소리의 세기와 높낮이로 돌림판 위 항아리를 빚는 과학 놀이. 목소리는 녹음하지도 저장하지도 않아요.">
   <meta name="theme-color" content="#221811">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ko_KR">
+  <meta property="og:title" content="목소리 항아리">
+  <meta property="og:description" content="큰 소리는 배를 넓히고 높은 소리는 무늬를 촘촘하게 새겨요. 먼저 예측하고, 소리로 항아리를 빚어 견줘 보는 3~4학년 과학 놀이입니다.">
+  <meta property="og:url" content="https://voice-pottery.vercel.app/">
+  <meta property="og:image" content="https://voice-pottery.vercel.app/icons/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="저녁 공방 돌림판 위에 청자 항아리가 있고, 그 위에 예측한 모양이 점선으로 겹쳐 있는 화면">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="preload" href="fonts/gaegu-subset.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/SUITE-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="js/main.js"></script>
 </head>
-<body>
+<body class="is-intro">
   <a class="skip" href="#main">본문으로 건너뛰기</a>
   <header class="top">
     <h1 class="brand">
@@ -33,35 +83,65 @@
     <section id="view-wheel" class="view view-wheel" role="tabpanel" aria-labelledby="tab-wheel">
       <div class="stage" id="wheel-stage">
         <canvas id="wheel-canvas" role="img" aria-label="돌림판 위의 흙덩이"></canvas>
+        <canvas id="mold" class="mold" aria-hidden="true"></canvas>
 
         <div id="intro" class="intro">
-          <p class="eyebrow">3~4학년 과학 · 소리의 성질</p>
           <h2>소리로 항아리를 빚어요</h2>
           <p class="lead">큰 소리는 항아리 배를 넓히고, 높은 소리는 무늬를 촘촘하게 새겨요. 소리를 멈추면 그 자리에서 목이 잘록해져요.</p>
           <p class="privacy"><strong>목소리는 녹음하지도 저장하지도 않아요.</strong> 소리의 세기와 높낮이를 숫자로만 바꿔 쓰고, 그 숫자도 이 기기 안에만 남아요.</p>
           <div class="actions">
             <button type="button" id="start-mic" class="primary big">마이크로 빚기</button>
             <button type="button" id="start-keys" class="secondary big">건반으로 빚기</button>
+            <button type="button" id="start-predict" class="secondary big" hidden>먼저 예측하고 빚기</button>
+          </div>
+          <div id="resume" class="resume" hidden>
+            <p id="resume-text"></p>
+            <button type="button" id="resume-yes">이어 하기</button>
+            <button type="button" id="resume-no" class="ghost">버리기</button>
           </div>
           <p class="hint">마이크가 없거나 허락하지 않아도 건반으로 똑같이 빚을 수 있어요.</p>
         </div>
 
+        <div id="predict-card" class="intro predict-card" hidden>
+          <h2 id="predict-title" tabindex="-1">어떤 항아리가 될까요?</h2>
+          <fieldset class="seg" id="goal-set"><legend>도전할 소리</legend></fieldset>
+          <div class="slide"><label for="predict-w">배 넓이</label><span aria-hidden="true">좁게</span><input type="range" id="predict-w" min="0.84" max="2.4" step="0.04" value="1.6"><span aria-hidden="true">넓게</span></div>
+          <div class="slide"><label for="predict-d">무늬</label><span aria-hidden="true">성기게</span><input type="range" id="predict-d" min="0.12" max="0.8" step="0.02" value="0.46"><span aria-hidden="true">촘촘하게</span></div>
+          <p class="hint" id="predict-hint" role="status">두 막대를 움직여 예측을 정해요. 점선이 내가 예측한 항아리예요.</p>
+          <div class="actions">
+            <button type="button" id="predict-mic" class="primary">마이크로 빚기</button>
+            <button type="button" id="predict-keys" class="secondary">건반으로 빚기</button>
+            <button type="button" id="predict-back" class="ghost">예측 그만두기</button>
+          </div>
+        </div>
+
+        <div id="asking" class="calib" hidden>
+          <div class="calib-card" role="status">
+            <p class="calib-title">마이크를 여는 중</p>
+            <p>허락을 물으면 "허용"을 눌러 주세요.</p>
+            <button type="button" id="ask-keys" class="secondary">기다리지 않고 건반으로 빚기</button>
+          </div>
+        </div>
+        <p id="no-3d" class="empty in-stage" role="alert" hidden>이 기기에서는 항아리 그림(3D)을 그릴 수 없어 빚기를 시작할 수 없어요. 크롬이나 엣지 최신 판으로 열거나, 브라우저 설정에서 '그래픽 가속 사용'을 켜고 다시 열어 주세요. 진열장에 놓은 항아리 기록은 그대로 있어요.</p>
+
         <div id="calib" class="calib" hidden>
-          <div class="calib-card" role="status" aria-live="polite">
+          <div class="calib-card" role="status">
             <p class="calib-title">고요 맞추기</p>
-            <p class="calib-num" id="calib-num">3</p>
+            <p class="calib-num" id="calib-num" aria-hidden="true">3</p>
             <p>3초 동안 모두 조용히 해 주세요.<br>교실의 바닥 소리를 재서 빼 둘게요.</p>
             <div class="calib-bar"><span id="calib-bar"></span></div>
           </div>
         </div>
 
+        <p id="goal-line" class="goal-line" hidden></p>
         <p id="stage-msg" class="stage-msg" role="status" aria-live="polite"></p>
         <p id="surprise" class="surprise" role="alert" hidden>흙이 놀랐어요, 조금 작게</p>
         <button type="button" id="tap-btn" class="tap-btn" hidden>항아리 두드리기</button>
       </div>
 
       <div id="keys" class="keys" hidden>
-        <p class="keys-help" id="keys-help">건반을 누르고 있으면 흙이 빚어져요. 오른쪽 건반일수록 높은 소리, 오래 누를수록 센 소리예요. 컴퓨터 자판 A S D F G H J K L ; 도 돼요.</p>
+        <p class="keys-help" id="keys-help">건반을 누르고 있으면 흙이 빚어져요. 오른쪽 건반일수록 높은 소리예요. 소리의 세기는 따로 골라요. 컴퓨터 자판 Z X C V, A S D F G H J K L ; 도 돼요.</p>
+        <div class="strengths" id="strengths" role="group" aria-label="소리의 세기"><span class="s-name" aria-hidden="true">세기</span></div>
         <div class="keys-row" id="keys-row" role="group" aria-labelledby="keys-help"></div>
       </div>
 
@@ -85,16 +165,29 @@
           <button type="button" id="finish" class="primary" disabled>다 빚었어요</button>
           <button type="button" id="redo" disabled>다시 빚기</button>
           <button type="button" id="recalib" disabled>고요 맞추기</button>
+          <button type="button" id="undo-pot" hidden>앞 항아리 되돌리기</button>
+          <button type="button" id="new-predict" hidden>예측하고 빚기</button>
           <button type="button" id="switch-mode" class="ghost" hidden>건반으로 바꾸기</button>
         </div>
 
         <form id="save-form" class="save-form" hidden>
           <h2 class="form-title">진열장에 놓기</h2>
+          <div id="predict-result" class="predict-result" hidden>
+            <h3>내 예측과 견주기</h3>
+            <ul id="predict-says"></ul>
+            <label for="pot-why">왜 그렇게 되었을까요?</label>
+            <input id="pot-why" name="why" maxlength="80" autocomplete="off" placeholder="예: 소리가 작아서 배가 덜 넓어졌어요">
+          </div>
           <label for="pot-name">이름</label>
           <input id="pot-name" name="name" maxlength="24" autocomplete="off" placeholder="예: 민지의 높은 항아리">
           <label for="pot-how">무슨 소리로 빚었나요?</label>
           <input id="pot-how" name="how" maxlength="60" autocomplete="off" placeholder="예: 작고 높게 '이' 하고 길게">
           <button type="submit" class="primary">진열장에 놓기</button>
+          <div id="full-ask" class="ask" role="alert" hidden>
+            <p id="full-text"></p>
+            <button type="button" id="full-yes"></button>
+            <button type="button" id="full-no">진열장에서 직접 고르기</button>
+          </div>
         </form>
 
         <details class="promise" id="promise" open>
@@ -115,6 +208,7 @@
         <h2>진열장</h2>
         <p>빚은 항아리를 나란히 세워 봐요. 모든 항아리는 같은 눈금으로 보여요. 두 개를 골라 <b>겹쳐 보기</b>를 누르면 옆 단면을 포개 볼 수 있어요.</p>
       </div>
+      <p id="shelf-warn" class="ask" role="status" hidden></p>
       <p id="shelf-empty" class="empty">아직 진열장이 비어 있어요. 돌림판에서 항아리를 빚고 <b>진열장에 놓기</b>를 눌러요.</p>
       <ul id="shelf-list" class="shelf" aria-label="빚은 항아리들"></ul>
       <section id="compare" class="compare" hidden aria-labelledby="compare-title">
@@ -122,8 +216,8 @@
         <div class="compare-body">
           <canvas id="compare-canvas" role="img" aria-label="두 항아리의 옆 단면을 겹친 그림"></canvas>
           <div class="compare-text">
-            <p class="legend"><span class="sw sw-a" aria-hidden="true"></span><span id="legend-a"></span></p>
-            <p class="legend"><span class="sw sw-b" aria-hidden="true"></span><span id="legend-b"></span></p>
+            <p class="legend"><img id="mini-a" class="mini" alt="" width="70" height="80"><span class="sw sw-a" aria-hidden="true"></span><span id="legend-a"></span></p>
+            <p class="legend"><img id="mini-b" class="mini" alt="" width="70" height="80"><span class="sw sw-b" aria-hidden="true"></span><span id="legend-b"></span></p>
             <ul id="compare-says" class="says"></ul>
             <p class="note">위로 갈수록 나중에 낸 소리예요(눈금 1칸 = 1초). 같은 기기로 빚은 항아리끼리 견줘야 공정해요.</p>
             <button type="button" id="compare-clear" class="ghost">겹쳐 보기 그만</button>
@@ -150,6 +244,7 @@
 
         <div class="out-block">
           <h3>사진</h3>
+          <button type="button" id="kiln-ring">항아리 두드리기</button>
           <button type="button" id="png-btn">PNG 사진 저장</button>
         </div>
 
@@ -168,6 +263,11 @@
       </aside>
     </section>
   </main>
+  <footer class="about">
+    <img src="icons/profile-caricature.jpg" alt="" width="44" height="44" loading="lazy">
+    <p><b>닷커넥터(김진관)</b><br>질문 중심 수업과 학습과학을 연구하는 초등 교사가 만들었습니다.</p>
+    <p class="about-links"><a href="https://tigerjk9.github.io/" target="_blank" rel="noopener">블로그</a> <a href="https://tigerjk9.github.io/about/" target="_blank" rel="noopener">소개</a></p>
+  </footer>
   <noscript><p class="empty">이 놀이는 자바스크립트가 켜져 있어야 돌아가요.</p></noscript>
 </body>
 </html>

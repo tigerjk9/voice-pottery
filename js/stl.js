@@ -26,14 +26,16 @@ export function buildSolid(rows, opts = {}) {
   let scale = sizeMm / Math.max(e.h, e.w);
   let pts;
   let wallMm = 0;
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < 4; k++) {
     const heightMm = e.h * scale;
     wallMm = clamp(opts.wallMm ?? 2, 0.8, Math.max(0.8, Math.min(heightMm, e.w * scale) * 0.08));
-    pts = potProfile(rows, { thickness: wallMm / scale, bottom: (wallMm * 1.5) / scale, sub });
+    // 둘레를 각지게 나누고 크기를 맞추며 깎이는 만큼만 조금 두껍게 잡는다
+    pts = potProfile(rows, { thickness: (wallMm * 1.01 + 0.03) / scale, bottom: (wallMm * 1.5) / scale, sub, trueWall: true });
     e = extent(pts);
     scale = sizeMm / Math.max(e.h, e.w);
   }
   pts = dedupe(pts);
+  const thinnest = minWall(pts) * scale * Math.cos(Math.PI / segments);
   wallMm = Math.round(wallMm * 100) / 100;
 
   // 꼭짓점: 축 위의 점(r=0)은 하나, 나머지는 둘레마다 segments개
@@ -73,8 +75,25 @@ export function buildSolid(rows, opts = {}) {
     heightMm: e.h * scale,
     widthMm: e.w * scale,
     wallMm,
+    minWallMm: Math.floor(thinnest * 100) / 100,
+    profile: pts.map((p) => ({ part: p.part, r: p.r * scale, amp: p.amp * scale, y: p.y * scale })),
     bottomMm: Math.round(wallMm * 150) / 100,
   };
+}
+
+/** 안쪽 벽에서 바깥 벽(무늬의 가장 깊은 골)까지 가장 가까운 거리(화면에 이 값을 적는다). */
+function minWall(pts) {
+  const out = pts.filter((p) => p.part === 'outer' || (p.part === 'base' && p.r > 0));
+  let best = Infinity;
+  for (const q of pts) {
+    if (q.part !== 'inner' || q.r === 0) continue;
+    for (let i = 1; i < out.length; i++) {
+      const ax = out[i - 1].r - out[i - 1].amp, ay = out[i - 1].y, dx = out[i].r - out[i].amp - ax, dy = out[i].y - ay;
+      const t = clamp(((q.r - ax) * dx + (q.y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      best = Math.min(best, Math.hypot(q.r - ax - t * dx, q.y - ay - t * dy));
+    }
+  }
+  return best;
 }
 
 function dedupe(pts) {

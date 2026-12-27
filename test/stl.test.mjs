@@ -79,6 +79,28 @@ test('벽이 두꺼우면 속 부피가 줄어 흙 부피가 커진다', () => {
   assert.ok(signedVolume(thick) > signedVolume(thin) * 1.5);
 });
 
+test('가장 얇은 벽: 비스듬한 벽에서도 고른 두께 이상이고, 그물은 닫혀 있다', () => {
+  const pots = [ROWS, shape([[0.3, 220, 1], [0.9, 260, 2], [0.2, 400, 1.5], [null, 0, 0.6], [0.8, 500, 1.5]]), shape([[1, 150, 3], [0, 150, 3], [1, 900, 3]])];
+  for (const rows of pots) for (const [sizeMm, wallMm] of [[60, 1.6], [80, 1.2], [120, 2.4]]) {
+    const s = buildSolid(rows, { sizeMm, wallMm, segments: 80 });
+    assert.equal(s.wallMm, wallMm);
+    // 그물의 꼭짓점에서 직접 잰다: 안쪽 벽의 점마다 바깥 벽 꼭짓점까지의 거리(깎인 면 몫 0.03mm까지 봐줌)
+    const inner = s.profile.filter((p) => p.part === 'inner' && p.r > 0), outer = s.profile.filter((p) => p.part === 'outer');
+    const near = Math.min(...inner.map((q) => Math.min(...outer.map((p) => Math.hypot((p.r - p.amp) * Math.cos(Math.PI / 80) - q.r, p.y - q.y)))));
+    assert.ok(near >= wallMm - 0.001 && s.minWallMm >= wallMm, `${sizeMm}mm 벽 ${wallMm}: 가장 얇은 곳 ${near} ${s.minWallMm}`);
+    for (const c of edgeCounts(s.triangles).values()) assert.equal(c, 2);
+    assert.ok(signedVolume(s) > 0);
+    for (let i = 1; i < inner.length; i++) assert.ok(inner[i].y < inner[i - 1].y, '안쪽 벽이 스스로 겹치지 않는다');
+  }
+});
+
+test('가늘어서 고른 두께를 다 줄 수 없으면 줄인 두께를 알려 주고, 그 두께는 지킨다', () => {
+  const rows = Array.from({ length: 150 }, (_, i) => ({ r: i > 60 && i < 90 ? 0.2 : 0.6, f: 300, l: 0.5 }));
+  const s = buildSolid(rows, { sizeMm: 40, wallMm: 2.4, segments: 40 });
+  assert.ok(s.wallMm < 2.4 && s.minWallMm >= s.wallMm, `${s.minWallMm} / ${s.wallMm}`);
+  for (const c of edgeCounts(s.triangles).values()) assert.equal(c, 2);
+});
+
 test('바이너리 STL: 머리말 80바이트, 삼각형 수, 파일 크기 84+50n, 법선은 유한한 단위 벡터', () => {
   const solid = buildSolid(ROWS, { sizeMm: 60, wallMm: 2, segments: 40 });
   const buf = writeBinarySTL(solid, 'solid voice-pottery 목소리');

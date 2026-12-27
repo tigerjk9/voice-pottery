@@ -2,8 +2,8 @@
 
   python3 -I -B tools/subset_font.py <Gaegu-Bold.woff 또는 .ttf 경로>
 
-원본은 Google Fonts(fonts.gstatic.com)에서 받은 Gaegu Bold. 화면 문구를 고치면 다시 돌린다.
-아이가 적는 항아리 이름은 이 글꼴이 아니라 기기 기본 글꼴로 보이므로 모든 한글을 넣을 필요는 없다.
+원본은 Google Fonts의 Gaegu Bold(npm @fontsource/gaegu 의 gaegu-korean-700-normal.woff2 도 된다). 화면 문구를 고치면 다시 돌린다.
+아이가 적는 항아리 이름은 이 글꼴이 아니라 본문 글꼴로 보이므로 모든 한글을 넣을 필요는 없다.
 """
 import pathlib, sys
 from fontTools import subset
@@ -27,4 +27,5 @@ sub.populate(text=text)
 sub.subset(font)
 out = ROOT / "fonts" / "gaegu-subset.woff2"
 subset.save_font(font, str(out), opts)
+(ROOT / "fonts" / "gaegu-glyphs.txt").write_text(text, encoding="utf-8")  # deploy 시험이 빠진 글자를 찾는 데 쓴다
 print(f"{len(text)} chars → {out} ({out.stat().st_size} bytes)")

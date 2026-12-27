@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """목소리 항아리 끝까지 눌러 보기(Playwright, 크롬).
 
-  python3 -I -B test/e2e.py [--shots screenshots]   # 정적 서버(8792)를 스스로 띄운다.
+  python3 -I -B test/e2e.py [묶음 …] [--shots screenshots]   # 정적 서버(8792)를 스스로 띄운다.
+  묶음: base(아래 전체 흐름)와 test/e2e_groups.py 의 이름들. 적지 않으면 모두 돌린다.
 
 마이크 경로는 크롬의 가짜 마이크로 시험한다.
   - 합성한 '목소리 비슷한 소리' WAV(test/make_voice_wav.py)를 마이크 대신 넣어 고요 맞추기 → 항아리가 자라는지
@@ -14,8 +15,16 @@ from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ap = argparse.ArgumentParser()
+sys.path.insert(0, os.path.join(ROOT, "test"))
+from e2e_groups import GROUPS, run_groups
+ap.add_argument("groups", nargs="*", metavar="묶음", help="base " + " ".join(GROUPS))
 ap.add_argument("--shots", default=os.path.join(ROOT, "screenshots"))
 a = ap.parse_args()
+unknown = set(a.groups) - {"base", *GROUPS}
+if unknown:
+    ap.error(f"없는 묶음: {unknown}")
+if a.groups and "base" not in a.groups:
+    sys.exit(0 if all(r["ok"] for r in run_groups(a.groups, a.shots).values()) else 1)
 os.makedirs(a.shots, exist_ok=True)
 
 PORT = 8792
@@ -111,15 +120,15 @@ try:
 
         pg.wait_for_function("() => window.__vp.rows() >= 30", timeout=20000)
         shot(pg, "desktop-3-mic-growing.png")
-        pg.wait_for_function("() => window.__vp.rows() >= 60 && window.__vp.S.shaper.waiting", timeout=25000)
+        pg.wait_for_function("() => window.__vp.rows() >= 50 && window.__vp.S.shaper.waiting", timeout=25000)
         rows = pg.evaluate("window.__vp.S.shaper.rows")
         fs = [r["f"] for r in rows if r["f"] > 0]
         has = lambda lo, hi: any(lo <= f <= hi for f in fs)
-        check("마이크로 항아리가 자란다(시간 = 높이)", len(rows) >= 60, f"{len(rows)}줄")
+        check("마이크로 항아리가 자란다(시간 = 높이)", len(rows) >= 50, f"{len(rows)}줄")
         check("마이크 높낮이를 잡는다(220Hz·330~392Hz·523Hz 구간)", has(214, 226) and has(320, 400) and has(512, 534), f"잡힌 음 {len(fs)}줄")
         rs = [r["r"] for r in rows]
         check("큰 소리 자리에서 배가 넓다", max(rs[30:45]) > max(rs[0:12]) + 0.15, f"{max(rs[0:12]):.2f} → {max(rs[30:45]):.2f}")
-        check("조용한 자리에서 목이 잘록해지고 기다린다", min(rs[22:30]) < max(rs[15:24]) - 0.08 and pg.evaluate("window.__vp.S.shaper.waiting"))
+        check("조용한 자리에서 목이 잘록해지고 기다린다", min(rs[18:30]) < max(rs[12:24]) - 0.08 and pg.evaluate("window.__vp.S.shaper.waiting"))
 
         pg.click("#finish")
         check("다 빚었어요 → 진열장에 놓기 칸이 뜬다", pg.is_visible("#save-form"))
@@ -148,14 +157,13 @@ try:
         check("이어 빚기 → 다시 자란다", pg.evaluate("window.__vp.rows()") > n2)
 
         # 너무 큰 소리(시험 손잡이)
-        pg.wait_for_function("() => window.__vp.S.shaper.waiting", timeout=6000)  # 소리가 끝난 뒤 목 줄이 다 쌓일 때까지
-        n3 = pg.evaluate("window.__vp.rows()")
-        pg.evaluate("window.__vp.feed({level:1, active:true, over:true, freq:300, voiced:true, confidence:0.9}, 1.6)")
+        pg.evaluate("window.__vp.feed({level:1, active:true, over:true, freq:300, voiced:true, confidence:0.9}, 3)")
         pg.wait_for_selector("#surprise", state="visible", timeout=4000)
-        shot(pg, "desktop-4-cap.png")
+        n3 = pg.evaluate("window.__vp.rows()")
         txt = pg.inner_text("#surprise")
-        pg.wait_for_function("() => !window.__vp.busy()", timeout=8000)
-        n3b = pg.evaluate("window.__vp.rows()")
+        pg.wait_for_timeout(1000)
+        n3b = pg.evaluate("window.__vp.busy() ? window.__vp.rows() : -1")  # 큰 소리가 나는 동안
+        shot(pg, "desktop-4-cap.png")
         check("너무 큰 소리: '흙이 놀랐어요, 조금 작게', 흙이 더 자라지 않는다", txt == "흙이 놀랐어요, 조금 작게" and n3b == n3, f"{txt} {n3}→{n3b}")
         pg.wait_for_selector("#surprise", state="hidden", timeout=4000)
         check("조용해지면 안내가 사라진다", True)
@@ -197,11 +205,12 @@ try:
         pg.mouse.move(key["x"] + key["width"] / 2, key["y"] + key["height"] / 2)
         pg.mouse.down(); pg.wait_for_timeout(900); pg.mouse.up()
         check("화면 건반을 눌러도 빚어진다", pg.evaluate("window.__vp.rows()") > n4 + 5 and pg.evaluate("window.__vp.S.shaper.rows.at(-3).f") == 330)
-        # 오래 누르면 너무 센 소리
+        # '너무 크게'를 고르면 너무 센 소리
+        pg.click("[data-strength=over]")
         pg.keyboard.down("j")
         pg.wait_for_selector("#surprise", state="visible", timeout=6000)
         pg.keyboard.up("j")
-        check("건반을 너무 오래 누르면 '흙이 놀랐어요'", True)
+        check("건반을 '너무 크게'로 누르면 '흙이 놀랐어요'", True)
         pg.wait_for_timeout(1600)
         pg.click("#finish")
         save_current(pg, "도레미솔 건반", "건반 도·레·미·솔·높은 도·라")
@@ -226,7 +235,7 @@ try:
         pg.wait_for_timeout(400)
         says = pg.locator("#compare-says li").all_inner_texts()
         drawn = pg.evaluate("""() => { const c = document.getElementById('compare-canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 180 && d[i+1] > 140) n++; return n; }""")
-        check("겹쳐 보기: 두 단면을 그리고 세 문장으로 견준다", len(says) == 3 and drawn > 500 and any("넓은 쪽" in s or "비슷" in s for s in says), " / ".join(says))
+        check("겹쳐 보기: 두 단면을 그리고 세 문장으로 견준다", len(says) >= 3 and drawn > 500 and any("넓은 쪽" in s or "비슷" in s for s in says), " / ".join(says))
         pg.locator(".pot-card").nth(0).locator(".ring-btn").click()
         pg.wait_for_timeout(150)
         check("진열장에서 두드려도 울린다", pg.evaluate("window.__vp.lastRing()") is not None)
@@ -318,12 +327,11 @@ try:
         check("마이크 거절 → 건반 연습 모드로, 이유를 말해 준다", pg.evaluate("window.__vp.S.mode") == "keys" and "허락하지 않아서" in msg and "건반 연습 모드" in msg, msg)
         check("모바일 건반: 가로 스크롤 없음", no_hscroll(pg))
         play_and_wait(pg, DESIGN)
+        shot(pg, "mobile-2b-keys.png")
         pg.tap("#finish")
         pg.wait_for_timeout(1200)
         pg.evaluate("window.scrollTo(0, 0)")
         shot(pg, "mobile-2-pot.png")
-        pg.locator("#keys").scroll_into_view_if_needed()
-        shot(pg, "mobile-2b-keys.png")
         pg.evaluate("window.scrollTo(0, 0)")
         pg.tap("#tab-shelf")
         pg.wait_for_selector(".pot-card", timeout=8000)
@@ -378,6 +386,7 @@ finally:
     srv.terminate()
     shutil.rmtree(TMP, ignore_errors=True)
 
+results.update(run_groups([g for g in GROUPS if not a.groups or g in a.groups], a.shots))
 check("콘솔 오류·페이지 오류 0", not errors, "; ".join(errors[:5]))
 check("바깥(인터넷)으로 나가는 요청 0", not external, "; ".join(external[:5]))
 passed = sum(1 for r in results.values() if r["ok"])

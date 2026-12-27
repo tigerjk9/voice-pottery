@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makePot, potRows, validatePot, fileSafe, GLAZES, glazeById, NAME_MAX, HOW_MAX } from '../js/pot.js';
-import { loadPots, savePots, addPot, removePot, updatePot, loadPrefs, savePrefs, KEY, MAX_POTS } from '../js/store.js';
+import { makePot, potRows, validatePot, nextName, fileSafe, GLAZES, glazeById, NAME_MAX, HOW_MAX } from '../js/pot.js';
+import { loadPots, savePots, addPot, removePot, updatePot, loadPrefs, savePrefs, commitPots, saveDraft, loadDrafts, KEY } from '../js/store.js';
 
 const rows = Array.from({ length: 30 }, (_, i) => ({ r: 0.4 + i * 0.01234, f: i % 7 ? 300 + i : 0, l: (i % 10) / 10 + 0.0049 }));
-class Mem { constructor() { this.m = new Map(); } getItem(k) { return this.m.has(k) ? this.m.get(k) : null; } setItem(k, v) { this.m.set(k, String(v)); } }
+class Mem { constructor() { this.m = new Map(); } getItem(k) { return this.m.has(k) ? this.m.get(k) : null; } setItem(k, v) { this.m.set(k, String(v)); } removeItem(k) { this.m.delete(k); } key(i) { return [...this.m.keys()][i]; } get length() { return this.m.size; } }
 class Full extends Mem { setItem() { throw new Error('QuotaExceededError'); } }
 
 test('기록에는 숫자만: 반지름·높낮이·세기(반올림)와 이름', () => {
@@ -73,12 +73,62 @@ test('저장소: 망가진 JSON·이상한 항목·겹친 id는 걸러 낸다', 
   assert.deepEqual(loadPots(st), []);
 });
 
-test('저장소: 꽉 차면 false, 최대 개수 넘으면 오래된 것부터 빠짐', () => {
+test('저장소: 꽉 차면 false, 개수가 많아도 말없이 빼지 않는다', () => {
   assert.equal(savePots(new Full(), []), false);
-  let pots = [];
-  for (let i = 0; i < MAX_POTS + 5; i++) pots = addPot(pots, makePot({ rows, id: `pmany${i}` }));
-  assert.equal(pots.length, MAX_POTS);
-  assert.equal(pots[0].id, `pmany${MAX_POTS + 4}`);
+  const st = new Mem();
+  savePots(st, Array.from({ length: 45 }, (_, i) => makePot({ rows, id: `pmany${i}` })));
+  assert.equal(loadPots(st).length, 45);
+});
+
+test('두 탭: 나중에 저장하는 탭이 앞 탭의 항아리를 지우지 않는다', () => {
+  const st = new Mem();
+  const [a, b] = ['paaaa1', 'pbbbb1'].map((id) => makePot({ rows, id }));
+  commitPots(st, (all) => addPot(all, a));
+  commitPots(st, (all) => addPot(all, b)); // 나 탭: 화면에는 가 탭 것이 아직 없었다
+  assert.deepEqual(loadPots(st).map((p) => p.id), ['pbbbb1', 'paaaa1']);
+});
+
+test('저장 실패: 저장된 것은 그대로, 못 한 것은 들고 있다가 다음에 함께 저장한다', () => {
+  const st = new Mem(), ok = st.setItem;
+  const [a, b] = ['paaaa1', 'pbbbb1'].map((id) => makePot({ rows, id }));
+  savePots(st, [a]);
+  st.setItem = () => { throw new Error('QuotaExceededError'); };
+  const r = commitPots(st, (all) => addPot(all.filter((p) => p.id !== 'paaaa1'), b));
+  assert.equal(r.ok, false);
+  assert.deepEqual([r.unsaved.map((p) => p.id), r.pots.map((p) => p.id)], [['pbbbb1'], ['pbbbb1', 'paaaa1']]);
+  st.setItem = ok;
+  assert.deepEqual(commitPots(st, (all) => all, r.unsaved).unsaved, []);
+  assert.equal(loadPots(st).length, 2);
+});
+
+test('읽지 못한 저장값은 따로 남긴 다음에만 덮어쓴다', () => {
+  const good = makePot({ rows, id: 'pgood01' });
+  for (const raw of ['{nope', JSON.stringify([{ ...good, v: 2 }, good])]) {
+    const st = new Mem();
+    st.setItem(KEY, raw);
+    commitPots(st, (all) => addPot(all, makePot({ rows, id: 'pnew001' })));
+    commitPots(st, (all) => all);
+    const kept = [...st.m].filter(([k]) => k.startsWith(`${KEY}.broken-`));
+    assert.deepEqual(kept.map(([, v]) => v), [raw], '원래 글이 한 번만 그대로 남는다');
+    assert.equal(loadPots(st)[0].id, 'pnew001');
+  }
+});
+
+test('빚던 항아리: 화면마다 따로 남고, 이 탭 것이 먼저, 망가진 것은 건너뛴다', () => {
+  const st = new Mem(), snap = (id) => ({ done: false, name: '가', how: '', why: '', pot: makePot({ rows, id }) });
+  saveDraft(st, 'one', snap('pone01'), snap('pprev1'));
+  saveDraft(st, 'two', snap('ptwo01'));
+  st.setItem('vp.draft.v1.bad', '{');
+  assert.deepEqual(loadDrafts(st, 'one').map((d) => d.cur.pot.id), ['pone01', 'ptwo01']);
+  assert.equal(loadDrafts(st, 'one')[0].prev.pot.id, 'pprev1');
+  saveDraft(st, 'one', null);
+  assert.deepEqual(loadDrafts(st).map((d) => d.tab), ['two']);
+  assert.equal(saveDraft(new Full(), 'x', snap('pone01')), false);
+});
+
+test("이름을 비우면 '항아리 3'처럼 이어서 번호를 붙인다", () => {
+  assert.equal(nextName([]), '항아리 1');
+  assert.equal(nextName([{ name: '바다' }, { name: '항아리 7' }, { name: '항아리 2' }]), '항아리 8');
 });
 
 test('설정: 소리 끄기를 기억한다', () => {

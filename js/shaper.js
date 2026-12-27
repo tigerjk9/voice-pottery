@@ -22,6 +22,7 @@ export class Shaper {
 
   reset() {
     this.rows = [];
+    this.over = 0;             // 너무 큰 소리를 낸 시간(초). 흙에는 남지 않으므로 따로 센다
     this.state = 'idle';       // idle(시작 전) · shaping(빚는 중) · paused(멈춤) · done(다 빚음)
     this.r = R_QUIET;
     this.started = false;      // 첫 소리가 나야 쌓기 시작한다
@@ -50,7 +51,7 @@ export class Shaper {
     this.clock += dt;
     if (frame.over) this.lastOverAt = this.clock;
     if (this.state !== 'shaping') return {};
-    if (frame.over) return { surprised: true };          // 놀란 흙: 키도 배도 그대로
+    if (frame.over) { this.over += dt; return { surprised: true }; } // 놀란 흙: 키도 배도 그대로
     if (!this.started) {
       if (!frame.active) return {};
       this.started = true;
@@ -116,12 +117,14 @@ export class Shaper {
     return { r: this.r + Math.max(voicedRow ? -MAX_STEP : -MAX_PINCH, Math.min(MAX_STEP, step)) * frac, frac };
   }
 
-  /** 테스트·시연용: 줄을 직접 채운다(저장된 항아리 다시 열기). */
-  load(rows) {
+  /** 남겨 둔 줄로 되돌린다. done이 아니면 멈춘 채로 두어 이어 빚을 수 있게. over가 없는 옛 기록은 끝까지 '모름'(NaN)이다. */
+  load(rows, done = true, over = NaN) {
     this.reset();
+    this.over = over;
     this.rows = rows.map((x) => ({ r: x.r, f: x.f, l: x.l }));
     this.started = this.rows.length > 0;
-    this.state = this.rows.length ? 'done' : 'idle';
+    this.r = this.rows.at(-1)?.r ?? R_QUIET;
+    this.state = !this.rows.length ? 'idle' : done ? 'done' : 'paused';
   }
 }
 
