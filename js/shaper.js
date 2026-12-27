@@ -116,12 +116,13 @@ export class Shaper {
     return { r: this.r + Math.max(voicedRow ? -MAX_STEP : -MAX_PINCH, Math.min(MAX_STEP, step)) * frac, frac };
   }
 
-  /** 테스트·시연용: 줄을 직접 채운다(저장된 항아리 다시 열기). */
-  load(rows) {
+  /** 남겨 둔 줄로 되돌린다. done이 아니면 멈춘 채로 두어 이어 빚을 수 있게. */
+  load(rows, done = true) {
     this.reset();
     this.rows = rows.map((x) => ({ r: x.r, f: x.f, l: x.l }));
     this.started = this.rows.length > 0;
-    this.state = this.rows.length ? 'done' : 'idle';
+    this.r = this.rows.at(-1)?.r ?? R_QUIET;
+    this.state = !this.rows.length ? 'idle' : done ? 'done' : 'paused';
   }
 }
 

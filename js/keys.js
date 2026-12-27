@@ -1,7 +1,11 @@
 // 건반 연습 모드: 마이크 없이도 똑같이 빚는다.
 //  - 어느 건반인가 = 높낮이(오른쪽일수록 높은 소리)
-//  - 얼마나 오래 누르나 = 세기(누를수록 세져서 2.5초를 넘기면 흙이 놀란다)
+//  - 세기는 따로 고른다. 누르는 동안 그 세기가 그대로 이어져, 세기·길이·높낮이를 하나씩 바꿔 볼 수 있다.
 export const KEYS = [
+  { id: 'C3', label: '낮은 도', freq: 130.81, key: 'z' },
+  { id: 'E3', label: '낮은 미', freq: 164.81, key: 'x' },
+  { id: 'G3', label: '낮은 솔', freq: 196.0, key: 'c' },
+  { id: 'A3', label: '낮은 라', freq: 220.0, key: 'v' },
   { id: 'C4', label: '도', freq: 261.63, key: 'a' },
   { id: 'D4', label: '레', freq: 293.66, key: 's' },
   { id: 'E4', label: '미', freq: 329.63, key: 'd' },
@@ -9,44 +13,39 @@ export const KEYS = [
   { id: 'G4', label: '솔', freq: 392.0, key: 'g' },
   { id: 'A4', label: '라', freq: 440.0, key: 'h' },
   { id: 'B4', label: '시', freq: 493.88, key: 'j' },
-  { id: 'C5', label: '도', freq: 523.25, key: 'k' },
-  { id: 'D5', label: '레', freq: 587.33, key: 'l' },
-  { id: 'E5', label: '미', freq: 659.25, key: ';' },
+  { id: 'C5', label: '높은 도', freq: 523.25, key: 'k' },
+  { id: 'D5', label: '높은 레', freq: 587.33, key: 'l' },
+  { id: 'E5', label: '높은 미', freq: 659.25, key: ';' },
 ];
 
-export const HOLD_START = 0.25;  // 누르자마자의 세기
-export const HOLD_RATE = 0.3;    // 1초에 늘어나는 세기
-export const LEGATO_MS = 400;    // 이만큼 안에 다음 건반을 누르면 앞 건반의 세기를 이어 간다
-export const LEGATO_MAX = 1.0;   // 이어 가는 세기는 1초 누른 만큼까지만(이어 치기만으로 흙이 놀라지 않게)
+export const STRENGTHS = [
+  { id: 'soft', label: '작게', level: 0.2 },
+  { id: 'mid', label: '보통', level: 0.5 },
+  { id: 'loud', label: '크게', level: 0.85 },
+  { id: 'over', label: '너무 크게', level: 1, over: true }, // 흙이 놀라는 소리
+];
 
-/** 누른 시간(초) → 세기. 1을 넘으면 너무 큰 소리. */
-export function holdLevel(sec) { return HOLD_START + HOLD_RATE * Math.max(0, sec); }
+/** 자판 → 건반. 한글 입력 상태에서도 되게 글자(key)보다 자리(code)를 먼저 본다. */
+export function keyFor(e) {
+  const at = (k) => (k.key === ';' ? 'Semicolon' : `Key${k.key.toUpperCase()}`);
+  return KEYS.find((k) => at(k) === e.code) ?? (e.code ? undefined : KEYS.find((k) => k.key === String(e.key).toLowerCase()));
+}
 
 export class KeySource {
-  constructor() { this.held = []; this.lastRelease = null; }   // held: [{ key, since }] 나중에 누른 것이 앞
-  press(id, now) {
+  constructor() { this.held = []; this.strength = STRENGTHS[1]; }   // held: 누르고 있는 건반들, 나중에 누른 것이 앞
+  setStrength(id) { this.strength = STRENGTHS.find((s) => s.id === id) || this.strength; }
+  press(id) {
     const k = KEYS.find((x) => x.id === id);
-    if (!k || this.held.some((h) => h.key.id === id)) return null;
-    // 이어 치기(레가토): 바로 앞 건반의 세기를 이어 받아 노래하듯 빚어지게
-    let carry = 0;
-    const prev = this.held[0];
-    if (prev) carry = (now - prev.since) / 1000;
-    else if (this.lastRelease && now - this.lastRelease.at <= LEGATO_MS) carry = this.lastRelease.sec;
-    carry = Math.min(LEGATO_MAX, Math.max(0, carry));
-    this.held.unshift({ key: k, since: now - carry * 1000 });
+    if (!k || this.held.includes(k)) return null;
+    this.held.unshift(k);
     return k;
   }
-  release(id, now = performance.now()) {
-    const h = this.held.find((x) => x.key.id === id);
-    if (h && this.held[0] === h) this.lastRelease = { at: now, sec: (now - h.since) / 1000 };
-    this.held = this.held.filter((x) => x.key.id !== id);
-  }
-  releaseAll() { this.held = []; this.lastRelease = null; }
+  release(id) { this.held = this.held.filter((k) => k.id !== id); }
+  releaseAll() { this.held = []; }
   /** 지금의 소리 숫자(마이크와 같은 꼴) */
-  read(now) {
-    const h = this.held[0];
-    if (!h) return { level: 0, active: false, over: false, freq: 0, voiced: false, confidence: 0, holding: 0 };
-    const raw = holdLevel((now - h.since) / 1000);
-    return { level: Math.min(1, raw), active: true, over: raw > 1, freq: h.key.freq, voiced: true, confidence: 1, holding: raw, keyId: h.key.id };
+  read() {
+    const k = this.held[0];
+    if (!k) return { level: 0, active: false, over: false, freq: 0, voiced: false, confidence: 0 };
+    return { level: this.strength.level, active: true, over: !!this.strength.over, freq: k.freq, voiced: true, confidence: 1, keyId: k.id };
   }
 }

@@ -255,29 +255,35 @@ export class Wheel {
     this.camDist = 6;
     this.camGoal = { dist: 6, y: 0.4 };
     this.reducedMotion = reducedMotion;
-    this.speed = reducedMotion ? 0.18 : 1.4;   // 바퀴/초(라디안)
+    this.speed = 0;          // 지금 도는 빠르기(라디안/초)
+    this.speedGoal = 0;
+    this.stale = true;       // 다시 그릴 것이 있음
+    this.minExtent = null;   // 예측 틀처럼 항아리 말고도 화면에 담을 크기 { h, w }
+    this.onRender = null;
     this.wobbleT = 0;
     this.shift = 0;          // 화면 가로 비율만큼 항아리를 오른쪽으로(첫 화면 안내 카드 옆에 보이게)
     this.shiftGoal = 0;
     this.ray = new THREE.Raycaster();
+    canvas.addEventListener('webglcontextrestored', () => { this.stale = true; });
     this.resize();
     this.fit(true);
   }
 
   setReducedMotion(on) { this.reducedMotion = on; }
+  setMinExtent(e) { this.minExtent = e; this.stale = true; this.fit(false); }
   /** 도는 빠르기: fast(빚는 중) · slow(다 빚음) · stop */
   setSpin(mode) {
     const base = mode === 'fast' ? 1.5 : mode === 'slow' ? 0.5 : 0;
-    this.speed = this.reducedMotion ? Math.min(base, 0.15) : base;
+    this.speedGoal = this.reducedMotion ? Math.min(base, 0.15) : base;
   }
 
-  setProfile(pts) { this.studio.setProfile(pts); this.fit(false); }
-  setGlaze(id, animate) { this.studio.setGlaze(id, animate && !this.reducedMotion); }
+  setProfile(pts) { this.studio.setProfile(pts); this.stale = true; this.fit(false); }
+  setGlaze(id, animate) { this.stale = true; this.studio.setGlaze(id, animate && !this.reducedMotion); }
 
   /** 항아리가 화면에 꽉 차되 넘치지 않게 카메라 거리를 고른다. */
   fit(now) {
     const { h, w } = this.studio.extent;
-    const H = Math.max(h, 0.5), W = Math.max(w, 1.2, HEAD_R * 1.6);
+    const H = Math.max(h, 0.5, this.minExtent?.h ?? 0), W = Math.max(w, 1.2, HEAD_R * 1.6, this.minExtent?.w ?? 0);
     const fov = (this.camera.fov * Math.PI) / 180;
     const aspect = this.camera.aspect || 1;
     const halfH = H * 0.5 + 0.38;
@@ -292,6 +298,7 @@ export class Wheel {
     const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
     if (this.size && this.size.w === w && this.size.h === h) return;
     this.size = { w, h };
+    this.stale = true;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -301,8 +308,24 @@ export class Wheel {
   wobble() { if (!this.reducedMotion) this.wobbleT = 0.9; }
   setShift(frac) { this.shiftGoal = frac; }
 
+  /** 돌림판 가운데 세운 판 위의 점(x, y) → 캔버스 안 자리(CSS px) */
+  project(x, y) {
+    const v = new THREE.Vector3(x, y + HEAD_TOP, 0).project(this.camera);
+    return { x: ((v.x + 1) / 2) * this.size.w, y: ((1 - v.y) / 2) * this.size.h };
+  }
+
+  /** 움직이는 것도 바뀐 것도 없으면 그리지 않는다(쉬는 동안 배터리를 아끼게). */
+  get resting() {
+    return !this.stale && this.speed === 0 && this.speedGoal === 0 && !this.studio.glazeAnim && this.wobbleT <= 0
+      && Math.abs(this.camGoal.dist - this.camDist) < 0.004 && Math.abs(this.camGoal.y - this.look.y) < 0.002 && Math.abs(this.shiftGoal - this.shift) < 0.001;
+  }
+
   tick(dt) {
     this.resize();
+    if (this.resting) return;
+    this.stale = false;
+    this.speed += (this.speedGoal - this.speed) * (1 - Math.exp(-dt * 6));
+    if (Math.abs(this.speedGoal - this.speed) < 0.01) this.speed = this.speedGoal;
     this.studio.spin.rotation.y += this.speed * dt;
     this.studio.step(dt);
     const k = 1 - Math.exp(-dt * 3);
@@ -322,6 +345,7 @@ export class Wheel {
       this.studio.pot.scale.set(1 + s, 1 - s * 0.5, 1 + s);
     } else this.studio.pot.scale.set(1, 1, 1);
     this.renderer.render(this.studio.scene, this.camera);
+    this.onRender?.();
   }
 
   /** 화면 좌표가 항아리 위인가 */
@@ -337,7 +361,8 @@ export class Wheel {
     this.renderer.render(this.studio.scene, this.camera);
     const src = this.canvas;
     const W = src.width, H = src.height;
-    const band = Math.round(Math.max(64, H * 0.12));
+    const fs = Math.round(Math.max(22, Math.min(W * 0.045, H * 0.06)));
+    const band = Math.round(fs * 3.4), pad = Math.round(fs * 0.8);
     const c = document.createElement('canvas');
     c.width = W; c.height = H + band;
     const g = c.getContext('2d');
@@ -347,13 +372,19 @@ export class Wheel {
     g.drawImage(src, 0, 0);
     g.fillStyle = '#efe3d1'; g.fillRect(0, H, W, band);
     g.fillStyle = '#2a1d14';
-    const fs = Math.round(band * 0.42);
-    g.font = `700 ${fs}px Gaegu, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif`;
+    const FONT = "SUITE, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
     g.textBaseline = 'middle';
-    g.fillText(caption.title, Math.round(band * 0.4), H + band * 0.5);
-    g.font = `${Math.round(fs * 0.62)}px 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif`;
-    const right = caption.detail;
-    g.fillText(right, W - g.measureText(right).width - Math.round(band * 0.4), H + band * 0.5);
+    // 이름 한 줄, 유약·날짜 한 줄. 긴 이름은 들어갈 만큼 글자를 줄이고, 그래도 넘치면 끝을 줄인다.
+    const line = (text, weight, size, y) => {
+      g.font = `${weight} ${size}px ${FONT}`;
+      const fit = Math.max(0.7, Math.min(1, (W - 2 * pad) / g.measureText(text).width));
+      g.font = `${weight} ${Math.floor(size * fit)}px ${FONT}`;
+      let t = text;
+      while (t.length > 1 && g.measureText(t).width > W - 2 * pad) t = `${t.slice(0, -2)}…`;
+      g.fillText(t, pad, y);
+    };
+    line(caption.title, 800, fs, H + band * 0.34);
+    line(caption.detail, 500, Math.round(fs * 0.7), H + band * 0.72);
     return c;
   }
 }

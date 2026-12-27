@@ -97,6 +97,12 @@ test('세기 → 흙 미는 힘: 바닥 근처 0, 문턱 바로 아래 1, 문턱
   assert.equal(loud.level, 1);
 });
 
+test('소리 없는 마이크(-100dB): 들리지도 않는 잡음을 소리로 치지 않는다', () => {
+  const cal = calibrateFloor(Array(60).fill(-100));
+  assert.equal(loudness(-80, cal).active, false);
+  assert.equal(loudness(-45, cal).active, true);
+});
+
 test('높낮이 눈금과 계이름', () => {
   assert.equal(pitchNorm(0), 0);
   assert.equal(pitchNorm(100), 0);

@@ -97,7 +97,8 @@ export function outerWall(rows, live = null, sub = SUB) {
 }
 
 /**
- * 닫힌 옆 단면 전체. opts: { live, thickness, bottom, sub(한 줄을 나눌 점 수) }
+ * 닫힌 옆 단면 전체. opts: { live, thickness, bottom, sub(한 줄을 나눌 점 수), trueWall }
+ * trueWall: 비스듬한 벽도 thickness보다 얇아지지 않게 안쪽 벽을 정한다(3D 프린터용).
  * 각 점: { r, y, amp, phase, part }  part: base | outer | lip | inner
  */
 export function potProfile(rows, opts = {}) {
@@ -138,27 +139,45 @@ export function potProfile(rows, opts = {}) {
   for (const p of outer) pts.push(p);
   // 입술: 바깥 벽 꼭대기에서 반원을 그려 안쪽 벽으로
   const top = outer[outer.length - 1];
-  const half = T / 2;
+  const minInner = Math.min(0.05, Math.max(0.01, T * 0.12));
+  // 높이 y에서 안쪽 벽이 있을 자리. trueWall이면 바깥 벽의 모든 점에서 T 넘게 떨어진 곳(점마다 반지름 T인 원을 그린 안쪽)
+  const skin = opts.trueWall ? denseSkin(pts, T / 40) : null;
+  const innerR = (w) => {
+    let r = w.r - T - w.amp;
+    if (skin) for (const p of skin) { const d = T * T - (p.y - w.y) ** 2; if (d > 0) r = Math.min(r, p.r - Math.sqrt(d)); }
+    return Math.max(minInner, r);
+  };
+  const half = skin ? (top.r - innerR(top)) / 2 : T / 2;
   const cx = top.r - half;
   for (let k = 1; k <= 6; k++) {
     const a = (Math.PI * k) / 7;
     pts.push({ r: cx + half * Math.cos(a), y: top.y + half * Math.sin(a) * 0.9, amp: 0, phase: 0, part: 'lip' });
   }
   // 안쪽 벽: 바깥 벽을 (두께 + 무늬 깊이)만큼 안으로. 한 줄에 한 점이면 충분하다.
-  const minInner = Math.min(0.05, Math.max(0.01, T * 0.12));
   const inner = [];
-  for (let i = outer.length - 1; i >= 0; i -= (i === outer.length - 1 ? 1 : sub)) {
+  for (let i = outer.length - 1; i >= 0; i -= (skin || i === outer.length - 1 ? 1 : sub)) {
     const w = outer[i];
     if (w.y <= B + T * 0.4) break;
-    inner.push({ r: Math.max(minInner, w.r - T - w.amp), y: w.y, amp: 0, phase: 0, part: 'inner' });
+    inner.push({ r: innerR(w), y: w.y, amp: 0, phase: 0, part: 'inner' });
   }
   if (!inner.length) inner.push({ r: Math.max(minInner, top.r - T), y: Math.max(top.y, B + 0.01), amp: 0, phase: 0, part: 'inner' });
   inner[0].r = Math.max(minInner, cx - half); // 입술과 맞닿게
   for (const p of inner) pts.push(p);
   const lastInner = inner[inner.length - 1];
-  pts.push({ r: Math.max(minInner, Math.min(lastInner.r, rFoot * 0.94 - T)), y: B, amp: 0, phase: 0, part: 'inner' });
+  pts.push({ r: Math.max(minInner, Math.min(lastInner.r, rFoot * 0.94 - T, skin ? innerR({ r: Infinity, amp: 0, y: B }) : Infinity)), y: B, amp: 0, phase: 0, part: 'inner' });
   pts.push({ r: 0, y: B, amp: 0, phase: 0, part: 'inner' });
   return pts;
+}
+
+/** 바깥 벽(무늬의 가장 깊은 골)을 step 간격으로 잘게 나눈 점들 */
+function denseSkin(pts, step) {
+  const out = [];
+  for (let i = 2; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(b.r - a.r, b.y - a.y) / step));
+    for (let k = 0; k <= n; k++) out.push({ r: a.r - a.amp + ((b.r - b.amp - a.r + a.amp) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
+  }
+  return out;
 }
 
 /** 빚기 전 흙덩이: 둥근 언덕(속이 찬 덩어리). */

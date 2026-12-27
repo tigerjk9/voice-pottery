@@ -35,6 +35,7 @@ export class MicSource {
     src.connect(this.analyser); // 스피커로는 보내지 않는다(되울림 없음)
     this.source = src;
     this.buf = new Float32Array(this.analyser.fftSize);
+    this.stream.getAudioTracks().forEach((t) => t.addEventListener('ended', () => { if (this.stream) this.onended?.(); }));
   }
 
   /** 지금 소리의 숫자들. 음 높이는 계산이 무거워 두 번에 한 번만 새로 잰다. */
@@ -63,4 +64,12 @@ export function micErrorText(err) {
   if (name === 'NotReadableError') return '다른 프로그램이 마이크를 쓰고 있어서';
   if (name === 'InsecureContext') return '마이크는 https 주소에서만 쓸 수 있어서';
   return '마이크를 열지 못해서';
+}
+
+/** 다시 마이크로 빚으려면 무엇을 하면 되는지 */
+export function micFixText(err) {
+  const name = err?.name || '';
+  if (name === 'NotAllowedError' || name === 'SecurityError') return "마이크로 빚으려면 주소창 왼쪽의 자물쇠(설정) 단추에서 마이크를 '허용'으로 바꾸고 '마이크로 바꾸기'를 눌러요.";
+  if (name === 'NotFoundError' || name === 'NotReadableError' || name === 'OverconstrainedError') return "마이크를 연결하거나 다른 프로그램을 닫고 '마이크로 바꾸기'를 눌러요.";
+  return '건반으로도 똑같이 빚을 수 있어요.';
 }

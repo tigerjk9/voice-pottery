@@ -85,6 +85,8 @@ function median(values) {
 }
 export { median };
 
+export const FLOOR_MIN = -78; // 아주 조용한 방(또는 소리 없는 마이크)에서 들리지도 않는 잡음을 소리로 치지 않게
+
 /**
  * 고요 맞추기: 3초 동안 모은 세기(dB)의 중앙값을 바닥 잡음으로 쓴다.
  * 그사이 누가 기침을 해도 평균처럼 크게 흔들리지 않는다.
@@ -93,7 +95,7 @@ export { median };
 export function calibrateFloor(dbs) {
   const floor = median(dbs.map((v) => Math.max(-100, v)));
   if (floor === null) return { floorDb: -70, samples: 0, noisy: false, capDb: capFor(-70) };
-  const f = Math.max(-95, floor);
+  const f = Math.max(FLOOR_MIN, floor);
   return { floorDb: f, samples: dbs.length, noisy: f > -42, capDb: capFor(f) };
 }
 
@@ -120,6 +122,9 @@ export function loudness(db, cal) {
   const level = Math.max(0, Math.min(1, (db - start) / span));
   return { level, active: db > start, over: db >= cap };
 }
+
+/** 세기를 말로. 바늘·견주기·예측이 같은 말을 쓴다. */
+export function levelWord(level) { return level < 0.35 ? '작은 소리' : level < 0.7 ? '보통 소리' : '큰 소리'; }
 
 /** 높낮이를 0(낮음)~1(높음)으로. 사람 목소리와 건반이 들어오는 100~1000Hz를 로그 눈금으로 편다. */
 export function pitchNorm(freq) {

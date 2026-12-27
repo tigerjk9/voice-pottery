@@ -2,10 +2,12 @@
 // 기록에 남는 것은 숫자뿐이다: 줄마다 반지름(r)·높낮이(f, Hz)·세기(l, 0~1). 소리 자체는 남기지 않는다.
 
 import { MAX_ROWS } from './shaper.js';
+import { cleanPredict } from './predict.js';
 
 export const POT_VERSION = 1;
 export const NAME_MAX = 24;
 export const HOW_MAX = 60;
+export const WHY_MAX = 80;
 
 // 유약: 색은 화면용 근사값이다. 실제 가마에서 나오는 빛깔과 같지 않다.
 export const GLAZES = [
@@ -27,15 +29,29 @@ function cleanText(s, max) {
   return String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
+export const MODES = { mic: '마이크', keys: '건반', mix: '마이크와 건반' };
+
+/** 예측을 하고 빚은 항아리에만 예측과 까닭 한 줄이 붙는다. */
+function predicted(predict, why) {
+  const p = cleanPredict(predict);
+  return p ? { predict: p, why: cleanText(why, WHY_MAX) } : {};
+}
+
+/** 이름을 적지 않으면 '항아리 3'처럼 번호를 붙여 서로 구분되게 */
+export function nextName(pots) {
+  return `항아리 ${1 + Math.max(0, ...pots.map((p) => Number(/^항아리 (\d{1,4})$/.exec(p.name)?.[1] ?? 0)))}`;
+}
+
 /** 빚은 줄들로 항아리 기록 만들기 */
-export function makePot({ rows, mode = 'mic', name = '', how = '', glaze = 'clay', now = Date.now(), id = newId() }) {
+export function makePot({ rows, mode = 'mic', name = '', how = '', glaze = 'clay', predict = null, why = '', now = Date.now(), id = newId() }) {
   return {
     v: POT_VERSION,
     id,
     name: cleanText(name, NAME_MAX) || '이름 없는 항아리',
     how: cleanText(how, HOW_MAX),
-    mode: mode === 'keys' ? 'keys' : 'mic',
+    mode: MODES[mode] ? mode : 'mic',
     glaze: glazeById(glaze).id,
+    ...predicted(predict, why),
     createdAt: now,
     r: rows.map((x) => Math.round(x.r * 1000) / 1000),
     f: rows.map((x) => Math.round(x.f)),
@@ -70,8 +86,9 @@ export function validatePot(x) {
     id: x.id,
     name: cleanText(x.name, NAME_MAX) || '이름 없는 항아리',
     how: cleanText(x.how, HOW_MAX),
-    mode: x.mode === 'keys' ? 'keys' : 'mic',
+    mode: MODES[x.mode] ? x.mode : 'mic',
     glaze: glazeById(x.glaze).id,
+    ...predicted(x.predict, x.why),
     createdAt: Number.isFinite(x.createdAt) ? x.createdAt : 0,
     r: r.slice(), f: f.slice(), l: l.slice(),
   };
