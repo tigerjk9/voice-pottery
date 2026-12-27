@@ -1,6 +1,6 @@
 // 목소리 항아리 서비스 워커: 앱 껍데기를 미리 담아 두고, 인터넷이 끊겨도 같은 화면을 연다.
 // 판 이름 끝은 담는 파일들의 지문이다. 파일을 고치면 node tools/stamp.mjs 로 다시 찍는다(잊으면 deploy 시험이 실패한다). 모든 경로는 상대 경로라 어느 주소 아래에 올려도 된다.
-const VERSION = 'vp-2026-12-27-cdf683bdd0';
+const VERSION = 'vp-2026-12-27-cb4bb3a1c7';
 const SHELL = [
   './',
   './index.html',

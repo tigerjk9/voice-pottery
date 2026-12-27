@@ -1,5 +1,5 @@
 // 항아리 한 점의 기록 꼴과 유약 목록(순수 계산, 시험 대상).
-// 기록에 남는 것은 숫자뿐이다: 줄마다 반지름(r)·높낮이(f, Hz)·세기(l, 0~1). 소리 자체는 남기지 않는다.
+// 기록에 남는 것은 숫자뿐이다: 줄마다 반지름(r)·높낮이(f, Hz)·세기(l, 0~1), 그리고 너무 큰 소리를 낸 시간(over, 초). 소리 자체는 남기지 않는다.
 
 import { MAX_ROWS } from './shaper.js';
 import { cleanPredict } from './predict.js';
@@ -37,13 +37,18 @@ function predicted(predict, why) {
   return p ? { predict: p, why: cleanText(why, WHY_MAX) } : {};
 }
 
+/** 너무 큰 소리를 낸 시간(초). 옛 기록에는 없고, 없거나 이상한 값이면 '모름'으로 남긴다(0으로 꾸미지 않는다). */
+function overSeconds(v) {
+  return Number.isFinite(v) && v >= 0 && v <= 3600 ? { over: v > 0 ? Math.max(0.1, Math.round(v * 10) / 10) : 0 } : {};
+}
+
 /** 이름을 적지 않으면 '항아리 3'처럼 번호를 붙여 서로 구분되게 */
 export function nextName(pots) {
   return `항아리 ${1 + Math.max(0, ...pots.map((p) => Number(/^항아리 (\d{1,4})$/.exec(p.name)?.[1] ?? 0)))}`;
 }
 
 /** 빚은 줄들로 항아리 기록 만들기 */
-export function makePot({ rows, mode = 'mic', name = '', how = '', glaze = 'clay', predict = null, why = '', now = Date.now(), id = newId() }) {
+export function makePot({ rows, mode = 'mic', name = '', how = '', glaze = 'clay', predict = null, why = '', over = NaN, now = Date.now(), id = newId() }) {
   return {
     v: POT_VERSION,
     id,
@@ -52,6 +57,7 @@ export function makePot({ rows, mode = 'mic', name = '', how = '', glaze = 'clay
     mode: MODES[mode] ? mode : 'mic',
     glaze: glazeById(glaze).id,
     ...predicted(predict, why),
+    ...overSeconds(over),
     createdAt: now,
     r: rows.map((x) => Math.round(x.r * 1000) / 1000),
     f: rows.map((x) => Math.round(x.f)),
@@ -89,6 +95,7 @@ export function validatePot(x) {
     mode: MODES[x.mode] ? x.mode : 'mic',
     glaze: glazeById(x.glaze).id,
     ...predicted(x.predict, x.why),
+    ...overSeconds(x.over),
     createdAt: Number.isFinite(x.createdAt) ? x.createdAt : 0,
     r: r.slice(), f: f.slice(), l: l.slice(),
   };

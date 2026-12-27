@@ -16,7 +16,7 @@
       function el(id) { return document.getElementById(id); }
       function busy() { // 빚는 중이거나 아직 진열장에 놓지 않은 항아리가 있으면 기다린다
         var work = document.documentElement.getAttribute('data-work');
-        if (work) return work === 'busy'; // 새 JS가 스스로 알린다
+        if (work) return work === 'busy' || (work === 'ready' && Date.now() - touched < 600000); // 새 JS가 스스로 알린다
         // 옛 JS: 빚기를 시작하면 첫 안내가 닫히고, 진열장에 놓으면 '다시 빚기'만 켜진 채 '다 빚었어요'와 놓기 칸이 닫힌다.
         // 옛 JS에는 이어 하기가 없으니 손댄 지 10분이 지나야 두고 간 것으로 본다.
         var unsaved = el('intro').hidden && !(!el('redo').disabled && el('finish').disabled && el('save-form').hidden);

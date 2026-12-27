@@ -29,7 +29,7 @@ const S = {
   made: { mic: 0, keys: 0 }, // 지금 항아리를 무엇으로 몇 줄 빚었나
   predict: null,           // 이번 항아리의 예측 { goal, w, d }
   mold: null,              // 돌림판에 겹쳐 그리는 점선 { predict, count, lines }
-  prev: null,              // 다시 빚기 전 항아리(되돌리기)
+  prev: null, stale: null, // 다시 빚기 전 항아리(되돌리기), 다음에 열 때 내밀지 않을 그 항아리
   offer: null,             // 첫 화면에서 이어 하라고 내미는, 지난번에 빚던 항아리
   unsaved: [],             // 저장이 안 되어 이 화면에만 있는 항아리
   awake: 0,
@@ -90,11 +90,13 @@ function showView(v, focusTab = false) {
   const canvas = $('wheel-canvas');
   if (v === 'kiln') {
     $('kiln-stage').prepend(canvas);
+    fitMold();
     fillKilnSelect();
     showKilnPot();
   } else if (v === 'wheel') {
     $('wheel-stage').prepend(canvas);
     S.dirty = true;
+    fitMold();
     wheel.setGlaze(S.currentGlaze, false);
     if (S.phase === 'ready' && S.mode && !S.shaper.started) S.shaper.start();
   } else if (v === 'shelf') {
@@ -189,11 +191,11 @@ function updateControls() {
   document.body.classList.toggle('is-naming', naming); // 이름 적는 동안 바늘과 건반은 접어 둔다
   $('goal-line').hidden = !S.predict || !ready;
   $('mode-line').textContent = modeLine();
-  // index.html의 새 판 스크립트가 본다: 하던 일이 있으면 다시 읽지 않고 기다린다
-  document.documentElement.dataset.work = (sh.rows.length && !S.savedId) || S.unsaved.length || !['intro', 'ready'].includes(S.phase) ? 'busy' : 'free';
+  // index.html의 새 판 스크립트가 본다: busy면 다시 읽지 않고 기다리고, ready(예측했거나 막 빚으려는 참)면 손댄 지 10분까지만 기다린다
+  document.documentElement.dataset.work = (sh.rows.length && !S.savedId) || S.unsaved.length ? 'busy' : S.phase === 'intro' || (ready && S.savedId) ? 'free' : 'ready';
   const st = potStats(sh.rows);
   $('wheel-canvas').setAttribute('aria-label', hasRows
-    ? `돌림판 위 항아리: ${st.seconds.toFixed(1)}초 동안 빚음, 가장 넓은 지름 ${st.maxWidth.toFixed(2)}, ${densityWord(st.density)}`
+    ? `돌림판 위 항아리: ${st.seconds.toFixed(1)}초 동안 자람, 가장 넓은 지름 ${st.maxWidth.toFixed(2)}, ${densityWord(st.density)}`
     : '돌림판 위의 흙덩이');
 }
 
@@ -206,9 +208,12 @@ function modeLine() {
 }
 
 // ---------- 시작 ----------
-/** 첫 화면 안내 카드가 떠 있는 넓은 화면에서는 흙덩이를 카드 옆(오른쪽)으로 비켜 보인다. */
+/** 안내 카드가 왼쪽에 떠 있는 넓은 화면에서는 흙덩이와 점선을 카드 오른쪽 빈자리 가운데에 다 보이게 놓는다. */
 function introShift() {
-  wheel.setShift(S.view === 'wheel' && document.body.classList.contains('is-intro') && window.innerWidth > 980 ? (S.phase === 'predicting' ? 0.25 : 0.2) : 0);
+  const card = $(S.phase === 'predicting' ? 'predict-card' : 'intro'), stage = $('wheel-stage').clientWidth;
+  const beside = S.view === 'wheel' && document.body.classList.contains('is-intro') && getComputedStyle(card).position === 'absolute';
+  const left = beside ? (card.offsetLeft + card.offsetWidth) / stage : 0;
+  wheel.setShift(left / 2, 1 - left);
 }
 
 function hideIntro() {
@@ -226,12 +231,10 @@ async function startMic() {
   takeOffer();
   hideIntro();
   S.keys.releaseAll();
-  S.mode = 'mic';
-  S.micLost = false;
+  S.mode = 'mic'; S.micLost = false;
   if (S.shaper.state === 'done') { S.phase = 'ready'; updateControls(); return; } // 빚을 때 켠다
   S.phase = 'asking';
-  setMsg('');
-  updateControls();
+  setMsg(''); updateControls();
   const ask = ++S.ask;
   const m = new MicSource(S.ctx);
   try {
@@ -255,8 +258,7 @@ async function startMic() {
 }
 
 function closeMic() {
-  S.mic?.stop();
-  S.mic = null;
+  S.mic?.stop(); S.mic = null;
   S.sfx?.setListening(false);
 }
 
@@ -265,15 +267,14 @@ function syncMic() {
   if (S.mode !== 'mic' || S.phase !== 'ready') return;
   const st = S.shaper.state;
   if (S.view === 'wheel' && st === 'shaping') { if (!S.mic) startMic(); }
-  else if (S.view !== 'wheel' || st !== 'paused') closeMic();
+  else closeMic();
 }
 
 function startKeys(note) {
   ensureAudio();
   takeOffer();
   hideIntro();
-  S.ask++;
-  closeMic();
+  S.ask++; closeMic();
   S.mode = 'keys';
   S.cal = null;
   S.micLost = false;
@@ -287,8 +288,7 @@ function startKeys(note) {
 
 /** 잠깐 보여 주는 안내. 시간이 지나면 지금 상태 문구로 돌아간다. */
 function say(text, ms = 4000) {
-  S.lastMsg = '';
-  setMsg(text);
+  S.lastMsg = ''; setMsg(text);
   S.noteUntil = performance.now() + ms;
 }
 
@@ -312,6 +312,7 @@ function endCalibration() {
   const sh = S.shaper;
   if (!sh.started || S.resumeAfterCal) sh.start();
   if (S.cal.noisy) say('주변이 조금 시끄러워요. 기기에 가까이 대고 소리를 내요.');
+  syncMic();
   updateControls();
 }
 
@@ -321,18 +322,14 @@ function togglePause() {
   if (sh.state === 'shaping') sh.pause(); else if (sh.state === 'paused') sh.start();
   S.micLost = false;
   S.dirty = true;
-  syncMic();
-  updateControls();
-  keepDraft();
+  syncMic(); updateControls(); keepDraft();
 }
 /** 다 빚음. 단추로 끝냈을 때만 이름 칸으로 초점을 옮긴다(16초가 차서 끝나면 치던 자판이 이름 칸에 들어가지 않게). */
 function finish(byHand = true) {
   S.shaper.finish();
   S.keys.releaseAll();
   S.dirty = true;
-  syncMic();
-  updateControls();
-  keepDraft();
+  syncMic(); updateControls(); keepDraft();
   if (byHand) $(S.predict ? 'pot-why' : 'pot-name').focus({ preventScroll: true });
 }
 
@@ -341,14 +338,15 @@ function snapshot() {
   const sh = S.shaper;
   if (sh.rows.length < 2 || (S.savedId && !S.unsaved.some((p) => p.id === S.savedId))) return null;
   const why = $('pot-why').value;
-  return { done: sh.state === 'done', name: $('pot-name').value, how: $('pot-how').value, why, pot: makePot({ rows: sh.rows, mode: madeBy(), glaze: S.currentGlaze, predict: S.predict, why }) };
+  return { done: sh.state === 'done', name: $('pot-name').value, how: $('pot-how').value, why, pot: makePot({ rows: sh.rows, mode: madeBy(), glaze: S.currentGlaze, predict: S.predict, why, over: sh.over }) };
 }
 function madeBy() { return S.made.mic && S.made.keys ? 'mix' : S.made.keys ? 'keys' : 'mic'; }
-function keepDraft() { saveDraft(disk, TAB, snapshot(), S.prev); }
+/** 다시 빚기로 버린 항아리(prev)는, 그 뒤에 빚은 것을 진열장에 놓았으면(stale) 다음에 열 때 내밀지 않는다. */
+function keepDraft() { const cur = snapshot(); saveDraft(disk, TAB, cur, cur || S.prev !== S.stale ? S.prev : null); }
 
 function restore(snap) {
   const n = snap.pot.r.length;
-  S.shaper.load(potRows(snap.pot), snap.done);
+  S.shaper.load(potRows(snap.pot), snap.done, snap.pot.over);
   S.made = { mic: snap.pot.mode === 'keys' ? 0 : n, keys: snap.pot.mode === 'mic' ? 0 : n };
   S.savedId = null;
   S.currentGlaze = snap.pot.glaze;
@@ -358,9 +356,7 @@ function restore(snap) {
   setMold(S.predict);
   $('save-form').hidden = true; // 견준 글을 이 항아리 것으로 다시 쓰게
   S.dirty = true;
-  syncMic();
-  updateControls();
-  keepDraft();
+  syncMic(); updateControls(); keepDraft();
 }
 
 /** 흙덩이부터 새로. 저장하지 않은 항아리는 '앞 항아리 되돌리기'에 남긴다. */
@@ -368,9 +364,7 @@ function freshPot(predict = null) {
   S.prev = snapshot() ?? S.prev;
   S.shaper.reset();
   S.made = { mic: 0, keys: 0 };
-  S.savedId = null;
-  S.micLost = false;
-  S.predict = predict;
+  S.savedId = null; S.micLost = false; S.predict = predict;
   setMold(predict);
   S.currentGlaze = 'clay';
   wheel.setGlaze('clay', false);
@@ -378,9 +372,7 @@ function freshPot(predict = null) {
   $('save-form').reset();
   $('full-ask').hidden = true;
   S.dirty = true;
-  syncMic();
-  updateControls();
-  keepDraft();
+  syncMic(); updateControls(); keepDraft();
 }
 function undoPot() { const back = S.prev; S.prev = snapshot(); restore(back); }
 
@@ -388,10 +380,9 @@ function undoPot() { const back = S.prev; S.prev = snapshot(); restore(back); }
 function takeOffer() {
   const d = S.offer;
   if (!d) return;
-  S.offer = null;
-  $('resume').hidden = true;
+  S.offer = null; $('resume').hidden = true;
   if (d.resume) S.prev = d.prev; else S.prev = d.cur;
-  if (saveDraft(disk, TAB, d.resume ? d.cur : null, S.prev)) saveDraft(disk, d.tab, null, d.resume ? null : d.prev);
+  if (saveDraft(disk, TAB, d.resume ? d.cur : null, S.prev)) saveDraft(disk, d.tab, null);
 }
 function showOffer() {
   let mine = '';
@@ -409,18 +400,12 @@ function resumeOffer() {
 
 // ---------- 예측 ----------
 function openPredict() {
-  S.back = S.phase;
-  S.phase = 'predicting';
+  S.back = S.phase; S.phase = 'predicting';
   if (S.savedId) freshPot();
-  S.shaper.reset();
-  closeMic();
-  $('intro').hidden = true;
-  $('predict-card').hidden = false;
+  S.shaper.reset(); closeMic();
+  $('intro').hidden = true; $('predict-card').hidden = false;
   document.body.classList.add('is-intro');
-  S.touched = new Set();
-  previewPredict();
-  introShift();
-  updateControls();
+  S.touched = new Set(); previewPredict(); introShift(); updateControls();
   $('predict-title').focus({ preventScroll: true });
 }
 function readPredict() {
@@ -444,21 +429,23 @@ function closePredict(start) {
   $('predict-card').hidden = true;
   S.phase = S.back;
   if (S.phase === 'intro') { $('intro').hidden = false; $('start-predict').focus(); } else { hideIntro(); S.shaper.start(); syncMic(); }
-  introShift();
-  updateControls();
+  introShift(); updateControls();
 }
 /** 예측 점선을 정한다(null이면 없앤다). 항아리와 점선이 함께 화면에 들어오게 카메라도 맞춘다. */
 function setMold(p, count = 0) {
   const lines = p && moldOutline(p, count);
   S.mold = p && { predict: p, count, lines };
-  wheel.setMinExtent(p && { h: lines[0].at(-1).y, w: p.w });
+  fitMold();
   $('mold').hidden = !p;
   if (p) $('goal-line').textContent = `도전: ${goalName(p.goal)} · 점선은 내 예측`;
 }
+/** 점선까지 담는 카메라는 돌림판에서만: 굽기의 항아리는 제 크기대로 꽉 차게 보인다. */
+function fitMold() { wheel.setMinExtent(S.mold && S.view === 'wheel' ? { h: S.mold.lines[0].at(-1).y, w: S.mold.predict.w } : null); }
 function drawMold() {
   if (!S.mold || S.view !== 'wheel') return;
   const c = $('mold'), { w, h } = wheel.size, dpr = Math.min(2, window.devicePixelRatio || 1);
   if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  c.style.top = `${$('wheel-canvas').offsetTop}px`; c.style.height = `${h}px`;
   const g = c.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);
@@ -479,14 +466,13 @@ function fillSays(ul, lines) {
 }
 function showPredictResult() {
   $('predict-result').hidden = !S.predict;
-  if (S.predict) fillSays($('predict-says'), [`도전: ${goalName(S.predict.goal)}`, ...predictSentences(S.predict, S.shaper.rows)]);
+  if (S.predict) fillSays($('predict-says'), [`도전: ${goalName(S.predict.goal)}`, ...predictSentences(S.predict, S.shaper.rows, S.shaper.over)]);
 }
 
 /** 진열장을 고치는 길은 여기 하나: 다른 탭이 저장한 것을 다시 읽어 그 위에 고친다. */
 function commit(change) {
   const r = commitPots(disk, change, S.unsaved);
-  S.pots = r.pots;
-  S.unsaved = r.unsaved;
+  S.pots = r.pots; S.unsaved = r.unsaved;
   updateShelfCount();
   if (r.ok) keepDraft();
   return r.ok;
@@ -504,15 +490,14 @@ function savePot(e, dropId = null) {
     $('full-no').focus();
     return;
   }
-  const pot = makePot({ rows: S.shaper.rows, mode: madeBy(), name: $('pot-name').value.trim() || nextName(pots), how: $('pot-how').value, glaze: S.currentGlaze, predict: S.predict, why: $('pot-why').value });
+  const pot = makePot({ rows: S.shaper.rows, mode: madeBy(), name: $('pot-name').value.trim() || nextName(pots), how: $('pot-how').value, glaze: S.currentGlaze, predict: S.predict, why: $('pot-why').value, over: S.shaper.over });
   const ok = commit((all) => addPot(all.filter((p) => p.id !== dropId), pot));
   S.savedId = pot.id;
   $('full-ask').hidden = true;
-  S.noteUntil = 0;
-  updateControls();
+  S.noteUntil = 0; updateControls();
   if (!ok) return; // 상태 문구가 저장하지 못했다고 계속 알린다. 빚던 기록도 남겨 둔다
   $('save-form').reset();
-  keepDraft();
+  S.stale = S.prev; keepDraft();
   say(`'${pot.name}'을(를) 진열장에 놓았어요.`);
 }
 
@@ -531,7 +516,7 @@ function ring(rows = displayedRows()) {
   const ctx = ensureAudio();
   if (!ctx) return;
   // 마이크로 빚는 중이면 먼저 멈춘다(울림이 다시 마이크로 들어가 항아리를 키우지 않게)
-  if (S.mode === 'mic' && S.shaper.state === 'shaping') { S.shaper.pause(); updateControls(); }
+  if (S.mode === 'mic' && S.shaper.state === 'shaping') { S.shaper.pause(); syncMic(); updateControls(); }
   const plan = ringPlan(rows);
   playRing(ctx, S.sfx.out, plan);
   wheel.wobble();
@@ -679,7 +664,7 @@ function renderShelf() {
       const d = document.createElement('details'); d.className = 'pred';
       const s = document.createElement('summary'); s.textContent = '예측과 까닭';
       const ul = document.createElement('ul');
-      fillSays(ul, [`도전: ${goalName(pot.predict.goal)}`, ...predictSentences(pot.predict, potRows(pot)), `왜 그렇게 되었을까: ${pot.why || '적지 않았어요'}`]);
+      fillSays(ul, [`도전: ${goalName(pot.predict.goal)}`, ...predictSentences(pot.predict, potRows(pot), pot.over), `왜 그렇게 되었을까: ${pot.why || '적지 않았어요'}`]);
       d.append(s, ul); li.append(d);
     }
     li.append(acts);
@@ -956,6 +941,7 @@ function testHooks() {
     play(steps) { S.override = null; S.script = steps.slice(); },
     busy: () => !!S.override || !!S.script?.length,
     spin: () => wheel.speed,
+    extra: () => wheel.minExtent,
     rows: () => S.shaper.rows.length,
     state: () => S.shaper.state,
     ctxState: () => S.ctx?.state ?? null,

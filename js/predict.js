@@ -2,7 +2,7 @@
 // 맞고 틀림을 매기지 않는다. 예측과 결과가 어떻게 다른지와 실제로 낸 소리만 말한다.
 import { potProfile, potStats, radiusAt, densityWord } from './geometry.js';
 import { R_QUIET, R_MAX } from './shaper.js';
-import { soundStats, soundWords } from './compare.js';
+import { soundStats, soundWords, overWords } from './compare.js';
 
 export const GOALS = [
   { id: 'soft-high', name: '작고 높은 소리' },
@@ -29,15 +29,19 @@ export function moldOutline(predict, count = 0) {
   return [0, Math.PI].map((t) => wall.map((p) => ({ x: Math.cos(t) * radiusAt(p, t), y: p.y })));
 }
 
-/** 예측과 결과를 견주는 문장들 */
-export function predictSentences(predict, rows) {
+/** 예측과 결과를 견주는 문장들. over: 너무 큰 소리를 낸 시간(초), 모르면(옛 기록) 흙에 새겨진 소리만 말한다. */
+export function predictSentences(predict, rows, over) {
   const st = potStats(rows), snd = soundStats(rows);
   const dw = st.maxWidth / predict.w;
-  const width = `배 지름: 예측 ${predict.w.toFixed(1)}, 결과 ${st.maxWidth.toFixed(1)}. ${Math.abs(dw - 1) < 0.08 ? '예측과 비슷해요.' : dw > 1 ? '예측보다 넓어요.' : '예측보다 좁아요.'}`;
+  const [w0, w1] = [predict.w.toFixed(1), st.maxWidth.toFixed(1)];
+  const width = `배 지름: 예측 ${w0}, 결과 ${w1}. ${w0 === w1 || Math.abs(dw - 1) < 0.08 ? '예측과 비슷해요.' : dw > 1 ? '예측보다 넓어요.' : '예측보다 좁아요.'}`;
   const dd = st.density - predict.d;
   const [p, q] = [densityWord(predict.d), densityWord(st.density)];
   const ridges = !st.density ? `무늬: 예측은 ${p}, 결과는 무늬 없음. 음 높이가 잡히지 않았어요.`
     : Math.abs(dd) < 0.06 ? '무늬 촘촘함: 예측과 비슷해요.'
       : `무늬: 예측은 ${p}, 결과${p === q ? '도' : '는'} ${q}. 예측보다 ${dd > 0 ? '촘촘해요' : '성겨요'}.`;
-  return [width, ridges, `실제로 낸 소리: ${soundWords(rows)}, 모두 ${snd.seconds.toFixed(1)}초.`];
+  const made = `${soundWords(rows)}, `, sec = `${snd.seconds.toFixed(1)}초`;
+  const sound = over > 0 ? `실제로 낸 소리: 흙에 새겨진 것은 ${made}${sec}. ${overWords(over)}`
+    : over === 0 ? `실제로 낸 소리: ${made}모두 ${sec}.` : `흙에 새겨진 소리: ${made}${sec}.`;
+  return [width, ridges, sound];
 }

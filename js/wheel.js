@@ -263,6 +263,7 @@ export class Wheel {
     this.wobbleT = 0;
     this.shift = 0;          // 화면 가로 비율만큼 항아리를 오른쪽으로(첫 화면 안내 카드 옆에 보이게)
     this.shiftGoal = 0;
+    this.room = 1;           // 안내 카드에 가리지 않는 화면 폭의 비율
     this.ray = new THREE.Raycaster();
     canvas.addEventListener('webglcontextrestored', () => { this.stale = true; });
     this.resize();
@@ -288,7 +289,7 @@ export class Wheel {
     const aspect = this.camera.aspect || 1;
     const halfH = H * 0.5 + 0.38;
     const halfW = W * 0.5 + 0.22;
-    const dist = Math.max(halfH / Math.tan(fov / 2), halfW / (Math.tan(fov / 2) * aspect)) * 1.08;
+    const dist = Math.max(halfH / Math.tan(fov / 2), halfW / (Math.tan(fov / 2) * aspect * this.room)) * 1.08;
     this.camGoal = { dist: Math.max(3.2, dist), y: H * 0.42 };
     if (now) { this.camDist = this.camGoal.dist; this.look.y = this.camGoal.y; }
   }
@@ -306,7 +307,7 @@ export class Wheel {
   }
 
   wobble() { if (!this.reducedMotion) this.wobbleT = 0.9; }
-  setShift(frac) { this.shiftGoal = frac; }
+  setShift(frac, room = 1) { this.shiftGoal = frac; if (room !== this.room) { this.room = room; this.stale = true; this.fit(false); } }
 
   /** 돌림판 가운데 세운 판 위의 점(x, y) → 캔버스 안 자리(CSS px) */
   project(x, y) {
