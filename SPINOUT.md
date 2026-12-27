@@ -1,3 +1,3 @@
-저장소 이름: voice-pottery
-공개 여부: 사용자가 정함
-상태: 저장소 생성 대기 — github.com/new 에서 voice-pottery 이름으로 빈 저장소를 만들면 옮겨 심는다
+저장소: github.com/tigerjk9/voice-pottery
+배포: https://voice-pottery.vercel.app (main 에 병합되면 새 판이 나간다)
+상태: 2026-12-20 독립 완료
